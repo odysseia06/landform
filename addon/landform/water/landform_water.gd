@@ -27,6 +27,11 @@ const NO_LOOK_REASON := "The water has no look, so it is not drawn: give it a La
 ## The material every piece shares. Local to the scene, so each water node has its own.
 @export var material: ShaderMaterial
 
+## Opt in before show_world(). Metres above the generated river, zero for a static surface.
+@export var river_rise_limit_m := 0.0
+var river_stage: LandformRiverStage
+var _prepared_limit_m := 0.0
+
 var _pieces: Array[MeshInstance3D] = []
 var _triangles := 0
 
@@ -46,11 +51,19 @@ func show_world(world: LandformWorld) -> String:
 	if look == null:
 		return NO_LOOK_REASON
 	_hand_over_look()
-	for mesh: ArrayMesh in LandformWaterSurface.build(world):
+	var meshes: Array[ArrayMesh]
+	if river_rise_limit_m > 0.0 and is_finite(river_rise_limit_m):
+		_prepared_limit_m = river_rise_limit_m
+		river_stage = LandformRiverStage.new()
+		meshes = river_stage.prepare(world, _prepared_limit_m, DisplayServer.get_name() != "headless")
+	else:
+		meshes = LandformWaterSurface.build(world)
+	set_river_rise(0.0)
+	for mesh: ArrayMesh in meshes:
 		var piece := piece_scene.instantiate() as MeshInstance3D
 		piece.mesh = mesh
 		piece.material_override = material
-		piece.extra_cull_margin = look.lift_most_m
+		piece.extra_cull_margin = look.lift_most_m + _prepared_limit_m
 		add_child(piece)
 		_pieces.append(piece)
 		# Three corners a triangle, so the division is exact.
@@ -64,8 +77,18 @@ func clear() -> void:
 	for piece: MeshInstance3D in _pieces:
 		remove_child(piece)
 		piece.queue_free()
+	river_stage = null
+	_prepared_limit_m = 0.0
 	_pieces.clear()
 	_triangles = 0
+
+
+## Change the shared material without rebuilding the meshes. Returns the applied rise.
+func set_river_rise(metres: float) -> float:
+	var rise := clampf(metres, 0.0, _prepared_limit_m) if is_finite(metres) else 0.0
+	material.set_shader_parameter(&"use_river_stage", river_stage != null)
+	material.set_shader_parameter(&"river_rise_m", rise)
+	return rise
 
 
 ## Shows or hides the water without rebuilding it.
