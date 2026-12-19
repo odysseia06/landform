@@ -172,6 +172,14 @@ uniform float hills_fade : hint_range(0.0, 1.0, 0.01);
 // The water's stored depth at this point, in metres.
 uniform bool use_river_stage = false;
 uniform float river_rise_m = 0.0;
+uniform bool local_river_levels = false;
+uniform sampler2D river_levels : filter_nearest, repeat_disable;
+
+// The first texel is reserved for the unchanged lake level.
+vec2 course_pair(float index) {
+	int id = int(index);
+	return texelFetch(river_levels, ivec2(id % 256, id / 256), 0).rg;
+}
 varying float stored_depth_m;
 // The surface's stored fall at this point, its drop per metre.
 varying float fall;
@@ -192,8 +200,14 @@ void vertex() {
 	if (use_river_stage && CUSTOM1.x > 0.0) {
 		// Lower the maximum-extent mesh. Behind a closed sill, hide the
 		// entire column below its bed even when ground dips again.
-		float drop_m = max(CUSTOM1.x - river_rise_m, 0.0);
-		if (river_rise_m <= CUSTOM1.y) {
+		float stage_m = river_rise_m;
+		if (local_river_levels) {
+			vec2 pair = course_pair(CUSTOM2.x);
+			float local_m = mix(pair.x, pair.y, CUSTOM2.w);
+			stage_m = mix(local_m, course_pair(CUSTOM2.y).x, CUSTOM2.z);
+		}
+		float drop_m = max(CUSTOM1.x - stage_m, 0.0);
+		if (stage_m <= CUSTOM1.y) {
 			drop_m = max(drop_m, CUSTOM0.z + 0.05);
 		}
 		VERTEX.y -= drop_m;
