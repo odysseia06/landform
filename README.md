@@ -36,6 +36,8 @@ The editor extension targets **Windows x86-64**. It has been tested with [Godot 
 
 To open this authoring scene from other scenes, set the project setting `landform/editor/authoring_scene` to `res://first_land.tscn`. For **Walk from here**, set `landform/walk_preview_scene` to your own playable scene. It receives `--land=<absolute path>`, `--camera=walk` and `--at=<x>,<z>` through `OS.get_cmdline_user_args()`. The preview opens the last saved terrain. When the editor has pending edits, it also passes `--last-saved-land`.
 
+To project and save world-space textures on a land at runtime, see [Runtime surface marks](docs/surface-marks.md).
+
 ## Development
 
 The Rust [terrain engine](crates/core) generates terrain and reads and writes land files. The [CLI](crates/cli) renders maps and edits saved land. The [GDExtension](crates/godot) exposes the engine to Godot, and the [editor plugin](addon/landform/editor) supplies the authoring tools.
