@@ -170,6 +170,8 @@ uniform float hills_reach_m;
 uniform float hills_fade : hint_range(0.0, 1.0, 0.01);
 
 // The water's stored depth at this point, in metres.
+uniform bool use_river_stage = false;
+uniform float river_rise_m = 0.0;
 varying float stored_depth_m;
 // The surface's stored fall at this point, its drop per metre.
 varying float fall;
@@ -187,6 +189,19 @@ void vertex() {
 	// The mesh's flow, turned as the node is (it has no transform in a scene that shows a world).
 	flow = (MODEL_MATRIX * vec4(CUSTOM0.x, 0.0, CUSTOM0.y, 0.0)).xz;
 	world_xz = world.xz;
+	if (use_river_stage && CUSTOM1.x > 0.0) {
+		// Lower the maximum-extent mesh. Behind a closed sill, hide the
+		// entire column below its bed even when ground dips again.
+		float drop_m = max(CUSTOM1.x - river_rise_m, 0.0);
+		if (river_rise_m <= CUSTOM1.y) {
+			drop_m = max(drop_m, CUSTOM0.z + 0.05);
+		}
+		VERTEX.y -= drop_m;
+		stored_depth_m = max(CUSTOM0.z - drop_m, 0.0);
+		// Mirror the bounded speed curve in RiverStage.sample.
+		float speed = clamp(pow(stored_depth_m, 2.0 / 3.0) * CUSTOM1.z, 0.05, 4.0);
+		flow *= stored_depth_m > 0.0 ? speed * CUSTOM1.w : 0.0;
+	}
 }
 
 // The pattern's tilt at uv: the horizontal part of its normal, along world x and z.

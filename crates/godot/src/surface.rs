@@ -5,6 +5,7 @@ use godot::classes::ArrayMesh;
 use godot::prelude::*;
 use landform_core::{water_surface, GenConfig, Grid, SurfacePiece, WATER_LAYER};
 
+use landform_core::surface::stage::RiverStage;
 use crate::pool;
 use crate::world::{or_report, LandformWorld};
 
@@ -28,6 +29,58 @@ impl LandformWaterSurface {
     #[func]
     fn build(world: Option<Gd<LandformWorld>>) -> Array<Gd<ArrayMesh>> {
         or_report(meshes(world)).unwrap_or_default()
+    }
+}
+
+
+/// A reusable river stage. Query with grid coordinates (world origin at side / 2).
+/// Resources are optional so a headless simulation can skip the mesh work.
+#[derive(GodotClass)]
+#[class(tool, init, base = RefCounted)]
+pub struct LandformRiverStage {
+    field: Option<RiverStage>,
+}
+
+#[godot_api]
+impl LandformRiverStage {
+    #[func]
+    fn prepare(&mut self, world: Option<Gd<LandformWorld>>, limit_m: f32, render: bool) -> Array<Gd<ArrayMesh>> {
+        self.field = None;
+        or_report(self.prepare_world(world, limit_m, render)).unwrap_or_default()
+    }
+
+    #[func]
+    fn sample_cell(&self, cell: Vector2i, rise_m: f32) -> Vector3 {
+        let Some(field) = &self.field else { return Vector3::ZERO };
+        let (depth, [x, z]) = field.sample(cell.x as usize, cell.y as usize, rise_m);
+        Vector3::new(x, depth, z)
+    }
+
+    #[func]
+    fn course_at_cell(&self, cell: Vector2i) -> i64 {
+        self.field.as_ref().and_then(|field| field.cell(cell.x as usize, cell.y as usize))
+            .and_then(|sample| sample.course).map_or(-1, |course| course as i64)
+    }
+}
+
+impl LandformRiverStage {
+    fn prepare_world(&mut self, world: Option<Gd<LandformWorld>>, limit_m: f32, render: bool) -> Result<Array<Gd<ArrayMesh>>, String> {
+        let world = world.ok_or("No world was given.")?;
+        let world = world.bind();
+        let depth = world.layer(WATER_LAYER)?.get_data();
+        let heights = world.heights()?.get_data();
+        let size = world.side();
+        let (heights, depth, water) = (heights.as_slice(), depth.as_slice(), world.water());
+        let cell_m = GenConfig::default().cell_size_m;
+        let (field, pieces) = pool::run(|| {
+            let heights = grid_from(heights, size, cell_m);
+            let field = RiverStage::new(&heights, &grid_from(depth, size, cell_m), water, limit_m)?;
+            let pieces = if render { water_surface(&heights, &field.peak_grid(cell_m), water)?.pieces } else { Vec::new() };
+            Ok::<_, landform_core::LandformError>((field, pieces))
+        })?.map_err(|e| e.to_string())?;
+        let meshes = pieces.iter().map(|piece| mesh_of(piece, Some((&field, size, cell_m, limit_m)))).collect();
+        self.field = Some(field);
+        Ok(meshes)
     }
 }
 
@@ -57,25 +110,44 @@ fn meshes(world: Option<Gd<LandformWorld>>) -> Result<Array<Gd<ArrayMesh>>, Stri
     let cell_m = GenConfig::default().cell_size_m;
     let surface = pool::run(|| water_surface(&grid_from(heights, size, cell_m), &grid_from(depth, size, cell_m), water))?;
     let surface = surface.map_err(|e| e.to_string())?;
-    Ok(surface.pieces.iter().map(mesh_of).collect())
+    Ok(surface.pieces.iter().map(|piece| mesh_of(piece, None)).collect())
 }
 
 /// One surface of triangles holding `piece`: points, upward normals, indices and the custom channel.
-fn mesh_of(piece: &SurfacePiece) -> Gd<ArrayMesh> {
+fn mesh_of(piece: &SurfacePiece, stage: Option<(&RiverStage, usize, f32, f32)>) -> Gd<ArrayMesh> {
     let points: PackedVector3Array = piece.positions.iter().map(|&[x, y, z]| Vector3::new(x, y, z)).collect();
     let normals: PackedVector3Array = std::iter::repeat_n(Vector3::UP, points.len()).collect();
     let indices: PackedInt32Array = piece.indices.iter().map(|&index| index as i32).collect();
-    let custom = PackedFloat32Array::from(custom0(piece));
-    debug_assert_eq!(custom.len(), CUSTOM_FLOATS * points.len());
-
+    let mut values = custom0(piece);
+    let mut flags = (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM0_SHIFT.ord();
     let mut arrays = VarArray::new();
     arrays.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
+    if let Some((field, size, cell_m, limit_m)) = stage {
+        // Water vertices sit on grid points, duplicated at piece boundaries.
+        // Rim points remain just below the terrain, independent of stage.
+        let index = |x: f32| ((x / cell_m).round() as isize + (size / 2) as isize) as usize;
+        let mut extra = vec![0.0_f32; values.len()];
+        for (i, &[x, _, z]) in piece.positions.iter().enumerate() {
+            let Some(cell) = field.cell(index(x), index(z)) else { continue };
+            let start = i * CUSTOM_FLOATS;
+            values[start..start + 2].copy_from_slice(&cell.velocity);
+            if cell.course.is_some() {
+                extra[start] = limit_m;
+                extra[start + 1] = cell.sill_m;
+                extra[start + 2..start + 4].copy_from_slice(&cell.rating);
+            }
+        }
+        arrays.set(ArrayType::CUSTOM1.ord() as usize, &PackedFloat32Array::from(extra).to_variant());
+        flags |= (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM1_SHIFT.ord();
+    }
+    let custom = PackedFloat32Array::from(values);
+    debug_assert_eq!(custom.len(), CUSTOM_FLOATS * points.len());
     arrays.set(ArrayType::VERTEX.ord() as usize, &points.to_variant());
     arrays.set(ArrayType::NORMAL.ord() as usize, &normals.to_variant());
     arrays.set(ArrayType::CUSTOM0.ord() as usize, &custom.to_variant());
     arrays.set(ArrayType::INDEX.ord() as usize, &indices.to_variant());
     // Without the format flag Godot reads the channel as four bytes a point.
-    let custom_format = ArrayFormat::from_ord((ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM0_SHIFT.ord());
+    let custom_format = ArrayFormat::from_ord(flags);
     let mut mesh = ArrayMesh::new_gd();
     mesh.add_surface_from_arrays_ex(PrimitiveType::TRIANGLES, &arrays).flags(custom_format).done();
     mesh

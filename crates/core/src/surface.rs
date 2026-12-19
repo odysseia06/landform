@@ -7,6 +7,8 @@ use crate::grid::Grid;
 use crate::water::{CourseEnd, RiverCourse, Water};
 use rayon::prelude::*;
 
+pub mod stage;
+
 /// The side of one piece of the surface, in cells.
 pub const SURFACE_PIECE_CELLS: usize = 128;
 
@@ -565,6 +567,12 @@ impl<'a> CourseIndex<'a> {
     /// smoothing, as `water_surface` describes them.
     fn flow_at(&self, (x, z): (f64, f64), own_m: f64) -> PointFlow {
         let Some(place) = self.place_of((x, z)) else { return PointFlow::STILL };
+        self.flow_profile(place, own_m).0
+    }
+
+    /// The second result lets a variable stage evaluate this same speed curve
+    /// at any depth without repeating the search or the slope calculation.
+    fn flow_profile(&self, place: Place, own_m: f64) -> (PointFlow, [f32; 2]) {
         let line = &self.lines[place.course];
         let (a, b) = line.ends(place.stretch);
         let along_m = line.along_m[a] + place.share * (line.along_m[b] - line.along_m[a]);
@@ -586,11 +594,12 @@ impl<'a> CourseIndex<'a> {
         } else {
             1.0
         };
-        PointFlow {
+        let flow = PointFlow {
             direction: line.directions[place.stretch],
             speed: speed * waterline * from_lake * into_lake,
             fall: line.drop_per_m(place.stretch, along_m, FALL_REACH_M) * waterline * from_water * into_water,
-        }
+        };
+        (flow, [(slope.sqrt() / FLOW_ROUGHNESS) as f32, speed.recip() as f32])
     }
 }
 
