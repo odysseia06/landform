@@ -38,6 +38,8 @@ To open this authoring scene from other scenes, set the project setting `landfor
 
 To measure local catchments, raise or lower individual streams, flood connected banks and query currents, see [River stage and current](docs/river-stage.md).
 
+To follow dye or sediment through tributaries and lakes, see [Water transport](docs/water-transport.md).
+
 To project and save world-space textures on a land at runtime, see [Runtime surface marks](docs/surface-marks.md). To track how footsteps compact snow and how the ground recovers, see [Surface compaction](docs/surface-compaction.md).
 
 ## Development
