@@ -62,7 +62,7 @@ impl Eq for Waiting {}
 /// `coarse` with its pits filled by a priority flood inward from the grid's edge: a cell reached
 /// from an outlet no lower than itself is raised `FILL_STEP_M` above that outlet. Afterwards every
 /// cell off the edge has a lower neighbour, so all water drains to the edge.
-fn fill(coarse: &Grid<f32>) -> Vec<f64> {
+pub(crate) fn fill(coarse: &Grid<f32>) -> Vec<f64> {
     let (width, height) = (coarse.width, coarse.height);
     let mut filled: Vec<f64> = coarse.data.iter().map(|&h| f64::from(h)).collect();
     let mut reached = vec![false; filled.len()];

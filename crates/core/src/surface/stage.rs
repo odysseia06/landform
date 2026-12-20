@@ -2,6 +2,7 @@
 //! the rise needed to reach each bank cell, including intervening ridges.
 //! No water is retained between queries. The caller supplies the stage.
 
+use super::catchments::Confluence;
 use super::{CourseIndex, FLOW_REACH_M, FLOW_SPEED_MAX, FLOW_SPEED_MIN};
 use crate::{Grid, LandformError, Water};
 use std::cmp::Reverse;
@@ -19,13 +20,16 @@ pub struct StageCell {
     pub rating: [f32; 2],
     /// Index in Water::rivers. Still water has no course.
     pub course: Option<usize>,
-    base_m: f32,
+    pub junction: Confluence,
+    pub(super) base_m: f32,
 }
 
 pub struct RiverStage {
-    size: usize,
-    limit_m: f32,
-    cells: HashMap<usize, StageCell>,
+    pub(super) size: usize,
+    pub(super) cell_m: f32,
+    pub(super) course_count: usize,
+    pub(super) limit_m: f32,
+    pub(super) cells: HashMap<usize, StageCell>,
 }
 
 impl RiverStage {
@@ -90,10 +94,12 @@ impl RiverStage {
                 velocity: [0.0; 2],
                 rating: [0.0; 2],
                 course: channel.map(|place| place.course),
+                junction: Confluence::default(),
                 sill_m: 0.0,
             };
             if let Some(place) = channel {
-                cell.sill_m = -1.0; // Original channels stay wet at base stage.
+                cell.sill_m = -base_m;
+                cell.junction = Confluence::at(&courses.lines[place.course], place);
                 cell.peak_m += limit_m;
                 let (flow, rating) = courses.flow_profile(place, f64::from(cell.peak_m));
                 cell.velocity = flow.velocity().map(|v| v as f32);
@@ -142,6 +148,7 @@ impl RiverStage {
                         peak_m,
                         base_m,
                         sill_m,
+                        junction: Confluence::at(line, place),
                         course: Some(place.course),
                         velocity: flow.velocity().map(|v| v as f32),
                         rating,
@@ -150,7 +157,13 @@ impl RiverStage {
                 open.push(Reverse((sill_m.to_bits(), n)));
             }
         }
-        Ok(Self { size, limit_m, cells })
+        Ok(Self {
+            size,
+            cell_m: heights.cell_size,
+            course_count: water.rivers.len(),
+            limit_m,
+            cells,
+        })
     }
 
     pub fn cell(&self, x: usize, z: usize) -> Option<&StageCell> {
@@ -165,6 +178,10 @@ impl RiverStage {
     pub fn sample(&self, x: usize, z: usize, rise_m: f32) -> (f32, [f32; 2]) {
         let Some(cell) = self.cell(x, z) else { return (0.0, [0.0; 2]) };
         let rise = if rise_m.is_finite() { rise_m.clamp(0.0, self.limit_m) } else { 0.0 };
+        self.sample_column(cell, rise)
+    }
+
+    pub(super) fn sample_column(&self, cell: &StageCell, rise: f32) -> (f32, [f32; 2]) {
         if cell.course.is_none() {
             return (cell.base_m, [0.0; 2]);
         }
@@ -254,6 +271,38 @@ mod tests {
         assert_eq!(field.sample(5, 7, 0.0).0, 0.0);
         assert_eq!(field.sample(10, 3, 1.0).0, 0.0);
         assert_eq!(field.sample(11, 4, 1.0).0, 0.0);
+    }
+
+    #[test]
+    fn signed_levels_separate_springs_from_a_seasonal_channel() {
+        let (bed, depth, water) = valley();
+        let field = RiverStage::new(&bed, &depth, &water, 1.0).unwrap();
+        let dry = [[-0.6, 0.2]];
+        assert!(field.valid_levels(&dry));
+        assert!(!field.valid_levels(&[]));
+        assert!(!field.valid_levels(&[[f32::NAN, 0.0]]));
+        assert!(!field.valid_levels(&[[0.0, 1.1]]));
+        assert_eq!(field.sample_local(5, 5, &dry), (0.0, [0.0; 2]));
+        assert!((field.sample_local(0, 5, &dry).0 - 0.7).abs() < 1e-5);
+        assert_eq!(field.sample_local(5, 5, &[[0.3; 2]]), field.sample(5, 5, 0.3));
+        let stats = field.catchments(&bed).unwrap();
+        assert_eq!(stats.len(), 1);
+        assert!(stats[0][0] > 0.0 && stats[0][0] <= 121.0 && stats[0][1] <= stats[0][2]);
+    }
+
+    #[test]
+    fn a_tributary_meets_the_receiving_channel() {
+        let (bed, depth, mut water) = valley();
+        let mut below = water.rivers[0].clone();
+        for p in &mut below.points {
+            p.x_m += 11.0;
+        }
+        water.rivers[0].end = CourseEnd::River(1);
+        water.rivers.push(below);
+        let stage = RiverStage::new(&bed, &depth, &water, 1.0).unwrap();
+        let levels = [[0.0; 2], [0.7; 2]];
+        assert_eq!(stage.sample_local(5, 5, &levels).0, 0.5);
+        assert!((stage.sample_local(10, 5, &levels).0 - 1.2).abs() < 1e-5);
     }
 
     #[test]

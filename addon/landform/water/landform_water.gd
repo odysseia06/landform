@@ -31,6 +31,7 @@ const NO_LOOK_REASON := "The water has no look, so it is not drawn: give it a La
 @export var river_rise_limit_m := 0.0
 var river_stage: LandformRiverStage
 var _prepared_limit_m := 0.0
+var _levels: ImageTexture
 
 var _pieces: Array[MeshInstance3D] = []
 var _triangles := 0
@@ -77,6 +78,7 @@ func clear() -> void:
 	for piece: MeshInstance3D in _pieces:
 		remove_child(piece)
 		piece.queue_free()
+	_levels = null
 	river_stage = null
 	_prepared_limit_m = 0.0
 	_pieces.clear()
@@ -88,7 +90,31 @@ func set_river_rise(metres: float) -> float:
 	var rise := clampf(metres, 0.0, _prepared_limit_m) if is_finite(metres) else 0.0
 	material.set_shader_parameter(&"use_river_stage", river_stage != null)
 	material.set_shader_parameter(&"river_rise_m", rise)
+	material.set_shader_parameter(&"local_river_levels", false)
 	return rise
+
+
+## One signed (body, source) pair in metres for every course. Query with
+## river_stage.sample_local(). The shared scalar setting remains available
+## through set_river_rise() and sample_cell().
+func set_river_levels(levels: PackedVector2Array) -> bool:
+	if not river_stage or not river_stage.set_levels(levels):
+		return false
+	if DisplayServer.get_name() != "headless":
+		var rows := 1 + (levels.size() >> 8)
+		var pairs := PackedVector2Array()
+		pairs.resize(256 * rows)
+		for i in levels.size():
+			pairs[i + 1] = levels[i]
+		var data := Image.create_from_data(256, rows, false, Image.FORMAT_RGF, pairs.to_byte_array())
+		if _levels == null:
+			_levels = ImageTexture.create_from_image(data)
+			material.set_shader_parameter(&"river_levels", _levels)
+		else:
+			_levels.update(data)
+	material.set_shader_parameter(&"use_river_stage", true)
+	material.set_shader_parameter(&"local_river_levels", true)
+	return true
 
 
 ## Shows or hides the water without rebuilding it.

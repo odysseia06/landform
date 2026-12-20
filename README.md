@@ -36,7 +36,7 @@ The editor extension targets **Windows x86-64**. It has been tested with [Godot 
 
 To open this authoring scene from other scenes, set the project setting `landform/editor/authoring_scene` to `res://first_land.tscn`. For **Walk from here**, set `landform/walk_preview_scene` to your own playable scene. It receives `--land=<absolute path>`, `--camera=walk` and `--at=<x>,<z>` through `OS.get_cmdline_user_args()`. The preview opens the last saved terrain. When the editor has pending edits, it also passes `--last-saved-land`.
 
-To raise rivers, flood connected banks and query the current, see [River stage and current](docs/river-stage.md).
+To measure local catchments, raise or lower individual streams, flood connected banks and query currents, see [River stage and current](docs/river-stage.md).
 
 To project and save world-space textures on a land at runtime, see [Runtime surface marks](docs/surface-marks.md). To track how footsteps compact snow and how the ground recovers, see [Surface compaction](docs/surface-compaction.md).
 

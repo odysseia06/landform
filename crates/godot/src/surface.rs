@@ -39,6 +39,7 @@ impl LandformWaterSurface {
 #[class(tool, init, base = RefCounted)]
 pub struct LandformRiverStage {
     field: Option<RiverStage>,
+    levels: Vec<[f32; 2]>,
 }
 
 #[godot_api]
@@ -46,6 +47,7 @@ impl LandformRiverStage {
     #[func]
     fn prepare(&mut self, world: Option<Gd<LandformWorld>>, limit_m: f32, render: bool) -> Array<Gd<ArrayMesh>> {
         self.field = None;
+        self.levels.clear();
         or_report(self.prepare_world(world, limit_m, render)).unwrap_or_default()
     }
 
@@ -53,6 +55,32 @@ impl LandformRiverStage {
     fn sample_cell(&self, cell: Vector2i, rise_m: f32) -> Vector3 {
         let Some(field) = &self.field else { return Vector3::ZERO };
         let (depth, [x, z]) = field.sample(cell.x as usize, cell.y as usize, rise_m);
+        Vector3::new(x, depth, z)
+    }
+
+    /// Direct local drainage, in river order: contributing area, mean and maximum elevation.
+    #[func]
+    fn catchments(&self, world: Option<Gd<LandformWorld>>) -> PackedVector3Array {
+        or_report(self.read_basins(world)).unwrap_or_default()
+    }
+
+    /// A signed offset pair (main course, head) for each river. Invalid input
+    /// leaves the previous levels intact.
+    #[func]
+    fn set_levels(&mut self, levels: PackedVector2Array) -> bool {
+        let Some(field) = &self.field else { return false };
+        let pairs: Vec<_> = levels.as_slice().iter().map(|p| [p.x, p.y]).collect();
+        if !field.valid_levels(&pairs) {
+            return false;
+        }
+        self.levels = pairs;
+        true
+    }
+
+    #[func]
+    fn sample_local(&self, cell: Vector2i) -> Vector3 {
+        let Some(field) = &self.field else { return Vector3::ZERO };
+        let (depth, [x, z]) = field.sample_local(cell.x as usize, cell.y as usize, &self.levels);
         Vector3::new(x, depth, z)
     }
 
@@ -64,6 +92,16 @@ impl LandformRiverStage {
 }
 
 impl LandformRiverStage {
+    fn read_basins(&self, world: Option<Gd<LandformWorld>>) -> Result<PackedVector3Array, String> {
+        let field = self.field.as_ref().ok_or("Prepare the river field first.")?;
+        let world = world.ok_or("No world was given.")?;
+        let world = world.bind();
+        let heights = world.heights()?.get_data();
+        let grid = grid_from(heights.as_slice(), world.side(), GenConfig::default().cell_size_m);
+        let basins = pool::run(|| field.catchments(&grid))?.map_err(|e| e.to_string())?;
+        Ok(basins.into_iter().map(|[area, mean, high]| Vector3::new(area, mean, high)).collect())
+    }
+
     fn prepare_world(&mut self, world: Option<Gd<LandformWorld>>, limit_m: f32, render: bool) -> Result<Array<Gd<ArrayMesh>>, String> {
         let world = world.ok_or("No world was given.")?;
         let world = world.bind();
@@ -127,11 +165,17 @@ fn mesh_of(piece: &SurfacePiece, stage: Option<(&RiverStage, usize, f32, f32)>) 
         // Rim points remain just below the terrain, independent of stage.
         let index = |x: f32| ((x / cell_m).round() as isize + (size / 2) as isize) as usize;
         let mut extra = vec![0.0_f32; values.len()];
+        let mut routes = vec![0.0_f32; values.len()];
         for (i, &[x, _, z]) in piece.positions.iter().enumerate() {
             let Some(cell) = field.cell(index(x), index(z)) else { continue };
             let start = i * CUSTOM_FLOATS;
             values[start..start + 2].copy_from_slice(&cell.velocity);
-            if cell.course.is_some() {
+            if let Some(course) = cell.course {
+                let junction = cell.junction;
+                routes[start] = (course + 1) as f32;
+                routes[start + 1] = junction.downstream.map_or(0.0, |n| (n + 1) as f32);
+                routes[start + 2] = junction.mouth_share;
+                routes[start + 3] = junction.head_share;
                 extra[start] = limit_m;
                 extra[start + 1] = cell.sill_m;
                 extra[start + 2..start + 4].copy_from_slice(&cell.rating);
@@ -139,6 +183,8 @@ fn mesh_of(piece: &SurfacePiece, stage: Option<(&RiverStage, usize, f32, f32)>) 
         }
         arrays.set(ArrayType::CUSTOM1.ord() as usize, &PackedFloat32Array::from(extra).to_variant());
         flags |= (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM1_SHIFT.ord();
+        arrays.set(ArrayType::CUSTOM2.ord() as usize, &PackedFloat32Array::from(routes).to_variant());
+        flags |= (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM2_SHIFT.ord();
     }
     let custom = PackedFloat32Array::from(values);
     debug_assert_eq!(custom.len(), CUSTOM_FLOATS * points.len());
