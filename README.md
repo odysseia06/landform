@@ -40,6 +40,8 @@ To measure local catchments, raise or lower individual streams, flood connected 
 
 To project and save world-space textures on a land at runtime, see [Runtime surface marks](docs/surface-marks.md). To track how footsteps compact snow and how the ground recovers, see [Surface compaction](docs/surface-compaction.md).
 
+To remove, grow or replace individual plants while preserving the IDs of their neighbours, see [Persistent vegetation](docs/vegetation.md).
+
 ## Development
 
 The Rust [terrain engine](crates/core) generates terrain and reads and writes land files. The [CLI](crates/cli) renders maps and edits saved land. The [GDExtension](crates/godot) exposes the engine to Godot, and the [editor plugin](addon/landform/editor) supplies the authoring tools.
