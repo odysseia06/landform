@@ -9,6 +9,7 @@ use rayon::prelude::*;
 
 pub mod stage;
 pub mod catchments;
+pub mod transport;
 
 /// The side of one piece of the surface, in cells.
 pub const SURFACE_PIECE_CELLS: usize = 128;

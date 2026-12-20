@@ -32,6 +32,8 @@ const NO_LOOK_REASON := "The water has no look, so it is not drawn: give it a La
 var river_stage: LandformRiverStage
 var _prepared_limit_m := 0.0
 var _levels: ImageTexture
+var _clouds: ImageTexture
+var _course_count := 0
 
 var _pieces: Array[MeshInstance3D] = []
 var _triangles := 0
@@ -55,6 +57,7 @@ func show_world(world: LandformWorld) -> String:
 	var meshes: Array[ArrayMesh]
 	if river_rise_limit_m > 0.0 and is_finite(river_rise_limit_m):
 		_prepared_limit_m = river_rise_limit_m
+		_course_count = world.get_river_count()
 		river_stage = LandformRiverStage.new()
 		meshes = river_stage.prepare(world, _prepared_limit_m, DisplayServer.get_name() != "headless")
 	else:
@@ -79,6 +82,11 @@ func clear() -> void:
 		remove_child(piece)
 		piece.queue_free()
 	_levels = null
+	_clouds = null
+	_course_count = 0
+	if material:
+		material.set_shader_parameter(&"use_river_cloudiness", false)
+		material.set_shader_parameter(&"river_cloudiness", null)
 	river_stage = null
 	_prepared_limit_m = 0.0
 	_pieces.clear()
@@ -114,6 +122,33 @@ func set_river_levels(levels: PackedVector2Array) -> bool:
 			_levels.update(data)
 	material.set_shader_parameter(&"use_river_stage", true)
 	material.set_shader_parameter(&"local_river_levels", true)
+	return true
+
+
+## Optional obstruction of the view through the water, one value in [0, 1]
+## per river. A zero leaves the original look untouched. Requires a stage.
+func set_river_cloudiness(amounts: PackedFloat32Array, tint: Color) -> bool:
+	if not river_stage or amounts.size() != _course_count:
+		return false
+	if not (is_finite(tint.r) and is_finite(tint.g) and is_finite(tint.b) and is_finite(tint.a)):
+		return false
+	for value in amounts:
+		if not is_finite(value) or value < 0.0 or value > 1.0:
+			return false
+	if DisplayServer.get_name() != "headless":
+		var rows := 1 + (_course_count >> 8)
+		var values := PackedFloat32Array()
+		values.resize(256 * rows)
+		for i in amounts.size():
+			values[i + 1] = amounts[i]
+		var image := Image.create_from_data(256, rows, false, Image.FORMAT_RF, values.to_byte_array())
+		if _clouds == null:
+			_clouds = ImageTexture.create_from_image(image)
+			material.set_shader_parameter(&"river_cloudiness", _clouds)
+		else:
+			_clouds.update(image)
+		material.set_shader_parameter(&"river_tint", tint)
+		material.set_shader_parameter(&"use_river_cloudiness", true)
 	return true
 
 

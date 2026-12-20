@@ -16,6 +16,7 @@ mod rules;
 mod step;
 mod surface;
 mod terrain3d;
+mod transport;
 mod water;
 mod world;
 

@@ -174,6 +174,15 @@ uniform bool use_river_stage = false;
 uniform float river_rise_m = 0.0;
 uniform bool local_river_levels = false;
 uniform sampler2D river_levels : filter_nearest, repeat_disable;
+uniform bool use_river_cloudiness = false;
+uniform sampler2D river_cloudiness : filter_nearest, repeat_disable;
+uniform vec4 river_tint : source_color;
+varying float obscured;
+
+float cloudiness(float index) {
+	int id = int(index);
+	return texelFetch(river_cloudiness, ivec2(id % 256, id / 256), 0).r;
+}
 
 // The first texel is reserved for the unchanged lake level.
 vec2 course_pair(float index) {
@@ -197,7 +206,11 @@ void vertex() {
 	// The mesh's flow, turned as the node is (it has no transform in a scene that shows a world).
 	flow = (MODEL_MATRIX * vec4(CUSTOM0.x, 0.0, CUSTOM0.y, 0.0)).xz;
 	world_xz = world.xz;
+	obscured = 0.0;
 	if (use_river_stage && CUSTOM1.x > 0.0) {
+		if (use_river_cloudiness) {
+			obscured = mix(cloudiness(CUSTOM2.x), cloudiness(CUSTOM2.y), CUSTOM2.z);
+		}
 		// Lower the maximum-extent mesh. Behind a closed sill, hide the
 		// entire column below its bed even when ground dips again.
 		float stage_m = river_rise_m;
@@ -409,6 +422,7 @@ void fragment() {
 	}
 
 	float clear = bed_gone_m > 0.0 ? clamp(1.0 - stored_depth_m / bed_gone_m, 0.0, 1.0) : 0.0;
+	clear *= 1.0 - obscured;
 	vec3 seen_through = textureLod(screen_texture, seen_uv, 0.0).rgb * shallow_color.rgb;
 
 	// The hills in the water: what the mirrored ray finds in the picture drawn before the water, and the share of the
@@ -447,7 +461,8 @@ void fragment() {
 	// off, as what is seen through is, and the engine's reflection is lowered by the share it takes the place of: it
 	// replaces the sky's reflection exactly while reflection is at most about 0.35, and above that the two overlap a
 	// little, since the flat view's reflectance is held at 1 and comes down by less.
-	ALBEDO = mix(deep_color.rgb * (1.0 - clear), foam_color.rgb, foam);
+	vec3 body = mix(deep_color.rgb, river_tint.rgb, obscured);
+	ALBEDO = mix(body * (1.0 - clear), foam_color.rgb, foam);
 	EMISSION = (seen_through * clear * (1.0 - foam) + mirrored * mirrored_strength * mirrored_share) * EXPOSURE;
 	SPECULAR = reflection * sqrt(1.0 - mirrored_share);
 	ROUGHNESS = mix(roughness, 1.0, foam);
