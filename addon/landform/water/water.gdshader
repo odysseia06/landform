@@ -175,6 +175,7 @@ uniform float river_rise_m = 0.0;
 uniform bool local_river_levels = false;
 uniform sampler2D river_levels : filter_nearest, repeat_disable;
 uniform bool use_river_cloudiness = false;
+uniform bool use_reach_cloudiness = false;
 uniform sampler2D river_cloudiness : filter_nearest, repeat_disable;
 uniform vec4 river_tint : source_color;
 varying float obscured;
@@ -182,6 +183,18 @@ varying float obscured;
 float cloudiness(float index) {
 	int id = int(index);
 	return texelFetch(river_cloudiness, ivec2(id % 256, id / 256), 0).r;
+}
+
+// Reach samples are at the centres of equal lengths of the course. Clamp
+// both ends so interpolation can never bleed into the next river's values.
+float reach_cloudiness(float course, float along, float junction) {
+	float slot = (course - 1.0) * 3.0 + 1.0;
+	float first = cloudiness(slot);
+	float last = cloudiness(slot + 1.0) - 1.0;
+	float position = clamp(along * (last + 1.0) - 0.5, 0.0, last);
+	float a = floor(position);
+	float local = mix(cloudiness(first + a), cloudiness(first + min(a + 1.0, last)), position - a);
+	return mix(local, cloudiness(cloudiness(slot + 2.0)), junction);
 }
 
 // The first texel is reserved for the unchanged lake level.
@@ -209,7 +222,11 @@ void vertex() {
 	obscured = 0.0;
 	if (use_river_stage && CUSTOM1.x > 0.0) {
 		if (use_river_cloudiness) {
-			obscured = mix(cloudiness(CUSTOM2.x), cloudiness(CUSTOM2.y), CUSTOM2.z);
+			if (use_reach_cloudiness) {
+				obscured = reach_cloudiness(CUSTOM2.x, CUSTOM3.x, CUSTOM2.z);
+			} else {
+				obscured = mix(cloudiness(CUSTOM2.x), cloudiness(CUSTOM2.y), CUSTOM2.z);
+			}
 		}
 		// Lower the maximum-extent mesh. Behind a closed sill, hide the
 		// entire column below its bed even when ground dips again.

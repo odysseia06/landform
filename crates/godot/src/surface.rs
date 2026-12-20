@@ -166,12 +166,14 @@ fn mesh_of(piece: &SurfacePiece, stage: Option<(&RiverStage, usize, f32, f32)>) 
         let index = |x: f32| ((x / cell_m).round() as isize + (size / 2) as isize) as usize;
         let mut extra = vec![0.0_f32; values.len()];
         let mut routes = vec![0.0_f32; values.len()];
+        let mut along = vec![0.0_f32; points.len()];
         for (i, &[x, _, z]) in piece.positions.iter().enumerate() {
             let Some(cell) = field.cell(index(x), index(z)) else { continue };
             let start = i * CUSTOM_FLOATS;
             values[start..start + 2].copy_from_slice(&cell.velocity);
             if let Some(course) = cell.course {
                 let junction = cell.junction;
+                along[i] = junction.fraction;
                 routes[start] = (course + 1) as f32;
                 routes[start + 1] = junction.downstream.map_or(0.0, |n| (n + 1) as f32);
                 routes[start + 2] = junction.mouth_share;
@@ -185,6 +187,8 @@ fn mesh_of(piece: &SurfacePiece, stage: Option<(&RiverStage, usize, f32, f32)>) 
         flags |= (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM1_SHIFT.ord();
         arrays.set(ArrayType::CUSTOM2.ord() as usize, &PackedFloat32Array::from(routes).to_variant());
         flags |= (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM2_SHIFT.ord();
+        arrays.set(ArrayType::CUSTOM3.ord() as usize, &PackedFloat32Array::from(along).to_variant());
+        flags |= (ArrayCustomFormat::R_FLOAT.ord() as u64) << ArrayFormat::CUSTOM3_SHIFT.ord();
     }
     let custom = PackedFloat32Array::from(values);
     debug_assert_eq!(custom.len(), CUSTOM_FLOATS * points.len());
