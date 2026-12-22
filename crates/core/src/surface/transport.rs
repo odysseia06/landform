@@ -191,6 +191,12 @@ impl WaterTransport {
         &self.reaches
     }
 
+    /// Ordered reach IDs for one river, excluding all receivers.
+    pub fn river_span(&self, river: usize) -> Option<std::ops::Range<usize>> {
+        let course = self.courses.get(river)?;
+        Some(course.first..course.first + course.count)
+    }
+
     /// Project onto one known river, such as the stage's course at a cell.
     pub fn river_reach(&self, course: usize, x: f32, z: f32) -> Option<usize> {
         if !x.is_finite() || !z.is_finite() {

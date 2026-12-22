@@ -7,6 +7,8 @@ use crate::{CourseEnd, Grid, LandformError};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Confluence {
+    /// Position along this course, from the head (0) to the mouth (1).
+    pub fraction: f32,
     pub downstream: Option<usize>,
     pub mouth_share: f32,
     pub head_share: f32,
@@ -20,6 +22,7 @@ impl Confluence {
         let fade = |x: f64| (1.0 - super::smooth_step(x.clamp(0.0, 1.0))) as f32;
         let mut result = Self::default();
         if length > 0.0 {
+            result.fraction = (along / length).clamp(0.0, 1.0) as f32;
             if line.course.from_lake.is_none() {
                 result.head_share = fade(along / (length * 0.35).min(60.0));
             }

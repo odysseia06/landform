@@ -74,7 +74,43 @@ func _initialize() -> void:
 	check(not view.set_river_cloudiness(cloud, Color.GRAY), "Reject out-of-range input")
 	cloud.resize(0)
 	check(not view.set_river_cloudiness(cloud, Color.GRAY), "Reject missing courses")
+	var local := PackedFloat32Array()
+	local.resize(count)
+	local[0] = 1.0
+	var layout := graph.river_layout(world)
+	check(layout.size() == world.get_river_count() * 3, "Each river has its own range and receiver")
+	var offset := 0
+	var valid := true
+	for i in world.get_river_count():
+		var first := layout[3 * i]
+		var length := layout[3 * i + 1]
+		var receiver := layout[3 * i + 2]
+		valid = valid and first == offset and length > 0
+		for id in range(first, first + length):
+			valid = valid and graph.reach_owner(id).x == i
+		var outlets := graph.receivers(first + length - 1)
+		var feeds_river := not outlets.is_empty() and graph.reach_owner(outlets[0]).x >= 0
+		valid = valid and receiver == (outlets[0] if feeds_river else -1)
+		offset += length
+	check(valid and offset + world.get_lake_count() == count, "Layout matches every reach, river mouth and lake")
+	check(view.set_reach_cloudiness(graph, local, Color.BROWN), "Apply one local pulse")
+	check(not view.set_reach_cloudiness(null, local, Color.GRAY), "Require a graph")
+	check(not view.set_reach_cloudiness(graph, PackedFloat32Array(), Color.GRAY), "Require one value per reach")
+	check(not view.set_reach_cloudiness(graph, local, Color(INF, 0, 0)), "Reject an invalid tint")
+	for invalid in [-0.1, 1.01, NAN, INF]:
+		local[0] = invalid
+		check(not view.set_reach_cloudiness(graph, local, Color.GRAY), "Reject invalid local opacity")
+	local[0] = 0.0
+	var another := LandformLand.load_file(args[0])
+	check(graph.river_layout(another.get_world()).is_empty(), "Do not reuse a layout across generated worlds")
+	check(graph.prepare(another.get_world(), 100.0) and not view.set_reach_cloudiness(graph, local, Color.GRAY), "Reject another world of the same size")
+	check(graph.prepare(world, 10.0), "Prepare shorter reaches")
+	local.resize(graph.reach_count())
+	check(view.set_reach_cloudiness(graph, local, Color.GRAY), "Change resolution without rebuilding the water")
+	cloud.resize(world.get_river_count())
+	check(view.set_river_cloudiness(cloud, Color.GRAY), "Switch back to whole rivers")
 	view.clear()
+	check(not view.set_reach_cloudiness(graph, local, Color.GRAY), "Clear drops the layout")
 	view.free()
 	print("Water transport checks: %d passed, %d failed." % [passed, failed])
 	quit(1 if failed else 0)

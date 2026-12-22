@@ -34,6 +34,7 @@ var _prepared_limit_m := 0.0
 var _levels: ImageTexture
 var _clouds: ImageTexture
 var _course_count := 0
+var _stage_world: WeakRef
 
 var _pieces: Array[MeshInstance3D] = []
 var _triangles := 0
@@ -58,6 +59,7 @@ func show_world(world: LandformWorld) -> String:
 	if river_rise_limit_m > 0.0 and is_finite(river_rise_limit_m):
 		_prepared_limit_m = river_rise_limit_m
 		_course_count = world.get_river_count()
+		_stage_world = weakref(world)
 		river_stage = LandformRiverStage.new()
 		meshes = river_stage.prepare(world, _prepared_limit_m, DisplayServer.get_name() != "headless")
 	else:
@@ -83,9 +85,11 @@ func clear() -> void:
 		piece.queue_free()
 	_levels = null
 	_clouds = null
+	_stage_world = null
 	_course_count = 0
 	if material:
 		material.set_shader_parameter(&"use_river_cloudiness", false)
+		material.set_shader_parameter(&"use_reach_cloudiness", false)
 		material.set_shader_parameter(&"river_cloudiness", null)
 	river_stage = null
 	_prepared_limit_m = 0.0
@@ -128,28 +132,64 @@ func set_river_levels(levels: PackedVector2Array) -> bool:
 ## Optional obstruction of the view through the water, one value in [0, 1]
 ## per river. A zero leaves the original look untouched. Requires a stage.
 func set_river_cloudiness(amounts: PackedFloat32Array, tint: Color) -> bool:
-	if not river_stage or amounts.size() != _course_count:
+	if not river_stage or amounts.size() != _course_count or not _valid_tint(amounts, tint):
 		return false
+	if DisplayServer.get_name() != "headless":
+		_apply_tint(amounts, tint, PackedInt32Array())
+	return true
+
+
+## One opacity per transport reach, including placeholders for lakes.
+## Only staged river vertices are tinted. A tributary blends into the
+## receiving reach near its mouth. Either setter replaces the previous mode.
+func set_reach_cloudiness(graph: LandformWaterTransport, amounts: PackedFloat32Array, tint: Color) -> bool:
+	if not river_stage or not _stage_world or not graph or _course_count == 0:
+		return false
+	if amounts.size() != graph.reach_count() or not _valid_tint(amounts, tint):
+		return false
+	var layout := graph.river_layout(_stage_world.get_ref())
+	if layout.size() != _course_count * 3:
+		return false
+	# Keep lookup addresses exactly representable as floats, even on
+	# large networks. Each row in the lookup texture holds 256 values.
+	if amounts.size() + layout.size() + 1 > 256 * 16384:
+		return false
+	if DisplayServer.get_name() != "headless":
+		_apply_tint(amounts, tint, layout)
+	return true
+
+
+static func _valid_tint(amounts: PackedFloat32Array, tint: Color) -> bool:
 	if not (is_finite(tint.r) and is_finite(tint.g) and is_finite(tint.b) and is_finite(tint.a)):
 		return false
 	for value in amounts:
 		if not is_finite(value) or value < 0.0 or value > 1.0:
 			return false
-	if DisplayServer.get_name() != "headless":
-		var rows := 1 + (_course_count >> 8)
-		var values := PackedFloat32Array()
-		values.resize(256 * rows)
-		for i in amounts.size():
-			values[i + 1] = amounts[i]
-		var image := Image.create_from_data(256, rows, false, Image.FORMAT_RF, values.to_byte_array())
-		if _clouds == null:
-			_clouds = ImageTexture.create_from_image(image)
-			material.set_shader_parameter(&"river_cloudiness", _clouds)
-		else:
-			_clouds.update(image)
-		material.set_shader_parameter(&"river_tint", tint)
-		material.set_shader_parameter(&"use_river_cloudiness", true)
 	return true
+
+
+func _apply_tint(amounts: PackedFloat32Array, tint: Color, layout: PackedInt32Array) -> void:
+	# Texel zero is clear water. Optional triples point into the reach
+	# values following them. The legacy course mode has no triples.
+	var offset := layout.size() + 1
+	var rows := 1 + ((layout.size() + amounts.size()) >> 8)
+	var values := PackedFloat32Array()
+	values.resize(256 * rows)
+	for i in range(0, layout.size(), 3):
+		values[i + 1] = layout[i] + offset
+		values[i + 2] = layout[i + 1]
+		values[i + 3] = layout[i + 2] + offset if layout[i + 2] >= 0 else 0
+	for i in amounts.size():
+		values[i + offset] = amounts[i]
+	var image := Image.create_from_data(256, rows, false, Image.FORMAT_RF, values.to_byte_array())
+	if _clouds == null or _clouds.get_height() != rows:
+		_clouds = ImageTexture.create_from_image(image)
+		material.set_shader_parameter(&"river_cloudiness", _clouds)
+	else:
+		_clouds.update(image)
+	material.set_shader_parameter(&"river_tint", tint)
+	material.set_shader_parameter(&"use_reach_cloudiness", not layout.is_empty())
+	material.set_shader_parameter(&"use_river_cloudiness", true)
 
 
 ## Shows or hides the water without rebuilding it.

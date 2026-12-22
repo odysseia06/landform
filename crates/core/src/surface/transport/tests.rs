@@ -44,6 +44,37 @@ fn junction() -> Water {
 }
 
 #[test]
+fn renderer_uses_distance_along_the_course_including_short_and_repeated_segments() {
+    use super::super::{catchments::Confluence, Place};
+    let mut course = river([0.0, 0.0], [40.0, 0.0], CourseEnd::Edge);
+    course.points.truncate(4);
+    course.points[1].x_m = 1.0;
+    course.points[2].x_m = 1.0;
+    let line = CourseLine::new(&course);
+    let fraction = |stretch, share| {
+        Confluence::at(&line, Place { course: 0, stretch, share, beyond_m: 0.0 }).fraction
+    };
+    assert_eq!(fraction(0, 0.0), 0.0);
+    assert_eq!(fraction(1, 0.5), 1.0 / 12.0);
+    assert_eq!(fraction(2, 0.5), 6.5 / 12.0);
+    assert_eq!(fraction(2, 1.0), 1.0);
+}
+
+#[test]
+fn renderer_spans_are_contiguous_and_stop_at_each_mouth() {
+    let water = junction();
+    let graph = WaterTransport::new(&water, 10.0).unwrap();
+    assert_eq!(graph.river_span(0), Some(0..4));
+    assert_eq!(graph.river_span(1), Some(4..5));
+    assert_eq!(graph.river_span(2), Some(5..6));
+    assert_eq!(graph.river_span(3), None);
+    assert_eq!(graph.reaches()[4].outlets, vec![2]);
+    let single = WaterTransport::new(&water, 100.0).unwrap();
+    assert_eq!(single.river_span(2), Some(2..3));
+    assert_eq!(single.reaches()[2].outlets, vec![0]);
+}
+
+#[test]
 fn confluences_join_at_the_mouth_without_backflow_or_skipping() {
     let graph = WaterTransport::new(&junction(), 10.0).unwrap();
     assert_eq!(graph.reaches().len(), 6);

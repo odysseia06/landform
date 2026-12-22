@@ -10,6 +10,7 @@ use landform_core::surface::transport::{Owner, Reach, WaterTransport};
 #[class(tool, init, base = RefCounted)]
 pub struct LandformWaterTransport {
     graph: Option<WaterTransport>,
+    source_id: i64,
 }
 
 impl LandformWaterTransport {
@@ -27,8 +28,31 @@ impl LandformWaterTransport {
         let Ok(graph) = WaterTransport::new(world.bind().water(), target_m) else {
             return false;
         };
+        self.source_id = world.instance_id().to_i64();
         self.graph = Some(graph);
         true
+    }
+
+    /// Triples in river order: first reach, count and receiving river reach
+    /// (-1 at a lake or map edge). Require the same generated world as the view.
+    #[func]
+    fn river_layout(&self, world: Option<Gd<LandformWorld>>) -> PackedInt32Array {
+        let (Some(graph), Some(world)) = (&self.graph, world) else {
+            return PackedInt32Array::new();
+        };
+        if self.source_id != world.instance_id().to_i64() {
+            return PackedInt32Array::new();
+        }
+        let mut layout = Vec::new();
+        for i in 0..world.bind().water().rivers.len() {
+            let Some(span) = graph.river_span(i) else {
+                return PackedInt32Array::new();
+            };
+            let outlet = graph.reaches()[span.end - 1].outlets.first().copied()
+                .filter(|&id| matches!(graph.reaches()[id].owner, Owner::River(_)));
+            layout.extend([span.start as i32, span.len() as i32, outlet.map_or(-1, |id| id as i32)]);
+        }
+        PackedInt32Array::from(layout.as_slice())
     }
 
     #[func]
