@@ -192,9 +192,26 @@ func _apply_tint(amounts: PackedFloat32Array, tint: Color, layout: PackedInt32Ar
 	material.set_shader_parameter(&"use_river_cloudiness", true)
 
 
+## How hard rain falls on the water, from 0 for none to 1 for a downpour: drops leave rings near the camera and
+## roughen the water beyond. The look stays as it is.
+func set_rain(amount: float) -> void:
+	material.set_shader_parameter(&"rain", clampf(amount, 0.0, 1.0) if is_finite(amount) else 0.0)
+
+
+## How strong the ripples stand, in place of the look's ripple_strength until a world is shown again: a game may raise
+## them with the wind.
+func set_ripple_strength(strength: float) -> void:
+	material.set_shader_parameter(&"ripple_strength", maxf(strength, 0.0) if is_finite(strength) else look.ripple_strength)
+
+
 ## Shows or hides the water without rebuilding it.
 func set_shown(on: bool) -> void:
 	visible = on
+
+
+## The pieces shown, for whatever lies on the same surface.
+func pieces() -> Array[MeshInstance3D]:
+	return _pieces.duplicate()
 
 
 ## How many pieces are shown.
