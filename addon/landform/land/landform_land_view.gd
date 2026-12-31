@@ -92,6 +92,15 @@ const NOT_PAINTED := "The land's ground could not be painted; see the error the 
 		terrain_material = value
 		if is_node_ready():
 			_hand_over_material()
+## How the water is drawn; empty, as the water's own scene has it. Set once the node is ready, the water of the land shown
+## is built again with it.
+@export var water_look: LandformWaterLook:
+	set(value):
+		water_look = value
+		if is_node_ready():
+			_hand_over_water_look()
+			if _has_land():
+				last_water_reason = (%Water as LandformWater).show_world(_land.get_world())
 ## What a new land grows with: its detail, ground rules and water rules (the editor tool reads it; the view does not).
 @export var config: LandformConfig
 
@@ -139,14 +148,18 @@ var _overlay_look: LandformOverlayLook
 var _shipped_look := LandformOverlayLook.new()
 ## Terrain3D's material as the scene holds it, given back when terrain_material is emptied.
 var _scene_material: Terrain3DMaterial
+## The water's look as its scene holds it, given back when water_look is emptied.
+var _scene_water_look: LandformWaterLook
 ## Whether a save of the scene is under way with the overlay's texture and the lines' mesh taken off (_notification).
 var _saving := false
 
 
 func _ready() -> void:
 	_scene_material = (%Terrain3D as Terrain3D).material
+	_scene_water_look = (%Water as LandformWater).look
 	_hand_over_material()
 	_hand_over_assets()
+	_hand_over_water_look()
 	_hand_over_line_sizes()
 	_show_editing()
 	if land_file.is_empty():
@@ -592,6 +605,10 @@ func _hand_over_material() -> void:
 func _hand_over_assets() -> void:
 	if look != null and look.assets != null:
 		(%Terrain3D as Terrain3D).assets = look.assets.duplicate(true) as Terrain3DAssets
+
+
+func _hand_over_water_look() -> void:
+	(%Water as LandformWater).look = water_look if water_look != null else _scene_water_look
 
 
 func _hand_over_line_sizes() -> void:

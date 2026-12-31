@@ -55,6 +55,12 @@
 // night, and nothing is seen through it. The ripples' strength grows with the amount, to foam_ripples times under
 // full foam. No pattern reads black (hint_default_black), and a size of 0 is read as black, so neither shows foam.
 //
+// Rain: where rain is above 0, drops leave rings on the water out to RAIN_REACH_M from the camera. The water is laid
+// out in RAIN_LAYERS grids of cells of slightly different sizes; in each turn of its own clock a cell may take one
+// drop, at a place new each turn, as often as rain says, and its ring widens and dies within the turn and within the
+// cell. The rings lean the surface as the ripples do, so they are lit, mirrored and seen through with them. Farther
+// off, where a ring is smaller than a pixel, the drops only roughen the water. With rain at 0 nothing is looked for.
+//
 // The sky and the sun are mirrored by the engine's own lighting, by reflection (SPECULAR) and roughness. A value of
 // 0 where the shader would divide gives the hard result: a bed_gone_m of 0 shows no bed, an edge_fade_m of 0 no fade.
 //
@@ -102,6 +108,15 @@ const int HILLS_STEPS_MOST = 64;
 // known, so a ray that the ripples carry out of the picture and back does not flicker there; part of the method, as
 // the engine's own screen-space reflection fixes its screen-edge margin.
 const float HILLS_EDGE_FADE = 0.1;
+// How far from the camera rings are drawn, in metres, how many grids of cells they fall in, and the size of the first
+// grid's cells, in metres. Part of the method, as they set its cost.
+const float RAIN_REACH_M = 24.0;
+const int RAIN_LAYERS = 3;
+const float RAIN_CELL_M = 0.26;
+// How steep a new ring stands, whatever the strength of the ripples.
+const float RAIN_TILT = 1.2;
+// How rough falling drops leave the water where their rings are not drawn, in a downpour.
+const float RAIN_ROUGHNESS = 0.22;
 
 // The picture the engine drew before the water.
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
@@ -168,6 +183,10 @@ uniform float hills_reach_m;
 // The share of hills_reach_m at the ray's end over which what is mirrored fades out, so the end is not seen as a line.
 // 0 gives no fade.
 uniform float hills_fade : hint_range(0.0, 1.0, 0.01);
+
+// How hard rain falls on the water, from 0 for none to 1 for a downpour. Weather, not a value of the look:
+// LandformWater.set_rain hands it over.
+uniform float rain : hint_range(0.0, 1.0) = 0.0;
 
 // The water's stored depth at this point, in metres.
 uniform bool use_river_stage = false;
@@ -275,6 +294,38 @@ float layer_foam(vec2 at, float aside) {
 		return clamp(texture(foam_pattern, at / foam_size_m + aside).r, 0.0, 1.0);
 	}
 	return 0.0;
+}
+
+// Three numbers from 0 to 1 that stay the same for a cell and a turn.
+vec3 rain_chance(vec3 at) {
+	vec3 mixed = fract(at * vec3(0.1031, 0.1030, 0.0973));
+	mixed += dot(mixed, mixed.yxz + 33.33);
+	return fract((mixed.xxy + mixed.yxx) * mixed.zyx);
+}
+
+// The tilt that the rings of falling drops give the water at `at`, along world x and z.
+vec2 rain_tilt(vec2 at) {
+	vec2 tilt = vec2(0.0);
+	for (int layer = 0; layer < RAIN_LAYERS; layer++) {
+		float number = float(layer);
+		vec2 place = at / (RAIN_CELL_M * (1.0 + 0.37 * number)) + number * vec2(17.3, 9.1);
+		vec2 cell = floor(place);
+		// Each cell's clock starts at a time of its own, so that no two drops fall together.
+		float clock = TIME * (1.25 - 0.2 * number) + rain_chance(vec3(cell, number)).x * 7.0;
+		float turn = floor(clock);
+		float age = clock - turn;
+		vec3 drop = rain_chance(vec3(cell, turn + 61.0 * number));
+		if (drop.z > rain) {
+			continue;
+		}
+		vec2 away = place - cell - mix(vec2(0.34), vec2(0.66), drop.xy);
+		float far = length(away);
+		// The ring's front, held inside the cell: two or three waves follow it, and it sinks as it widens.
+		float behind = far - 0.33 * sqrt(age);
+		float wave = sin(behind * 62.0) * (1.0 - smoothstep(0.0, 0.11, abs(behind + 0.03)));
+		tilt += away / max(far, 0.001) * wave * (1.0 - age) * (1.0 - age);
+	}
+	return tilt;
 }
 
 // The share of mixes below `grey`, where a mix is two greys of an even spread that do not match, taken by the weights
@@ -394,6 +445,15 @@ void fragment() {
 	// than 1/sqrt(2), so it never divides by 0.
 	vec2 tilt = (weight_a * layer_tilt(at_a, drift, 0.0) + weight_b * layer_tilt(at_b, drift, 0.5))
 		/ sqrt(weight_a * weight_a + weight_b * weight_b);
+	// Rain's rings near the camera, and beyond them only the roughness they give the water.
+	float rain_roughness = 0.0;
+	if (rain > 0.0) {
+		float rings = 1.0 - smoothstep(0.5 * RAIN_REACH_M, RAIN_REACH_M, length(VERTEX));
+		if (rings > 0.0) {
+			tilt += rain_tilt(world_xz) * rings * RAIN_TILT / max(ripple_strength, 0.05);
+		}
+		rain_roughness = RAIN_ROUGHNESS * rain * (1.0 - 0.7 * rings);
+	}
 
 	// How much foam the fall gives: a straight line from foam_from_fall to foam_full_fall, or a step at foam_from_fall
 	// when the two are equal or the wrong way round; either way none at foam_from_fall itself. With both falls at 0 or
@@ -482,6 +542,6 @@ void fragment() {
 	ALBEDO = mix(body * (1.0 - clear), foam_color.rgb, foam);
 	EMISSION = (seen_through * clear * (1.0 - foam) + mirrored * mirrored_strength * mirrored_share) * EXPOSURE;
 	SPECULAR = reflection * sqrt(1.0 - mirrored_share);
-	ROUGHNESS = mix(roughness, 1.0, foam);
+	ROUGHNESS = mix(min(roughness + rain_roughness, 1.0), 1.0, foam);
 	ALPHA = edge;
 }
