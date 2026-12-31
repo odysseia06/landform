@@ -59,7 +59,7 @@ What grows on each ground material, how tall, and in which colours is a `Landfor
 
 ## Cost
 
-A frame of the example at 1920 × 1080 with 2x MSAA takes 3.5 to 4.7 ms of GPU time on an RTX 4060 Ti. The meadow draws plants out to 125 m and the ground takes over their colour beyond. For shadows, set `rendering/lights_and_shadows/directional_shadow/size` to 2048: the sun's shadows reach 140 m, and a larger map costs more without a visible gain.
+A frame of the example at 1920 × 1080 with 2x MSAA takes about 3.5 to 5.1 ms of GPU time on an RTX 4060 Ti. The meadow draws plants out to 125 m and the ground takes over their colour beyond. For shadows, set `rendering/lights_and_shadows/directional_shadow/size` to 2048: the sun's shadows reach 140 m, and a larger map costs more without a visible gain.
 
 The ground cover adds its lines to the shader override of the land view's Terrain3D material. It was written against Terrain3D 1.1.0. If another version's shader lacks the lines it looks for, the ground keeps Terrain3D's own look and `ground_reason` says so.
 

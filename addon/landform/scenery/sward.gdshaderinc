@@ -52,23 +52,46 @@ vec2 land_uv(vec2 at) {
 	return (at + 0.5 * land_size + 0.5) / land_size;
 }
 
-// What grows at a place. `aside` moves the look at the ground map only: a clump that looks a step
-// or two aside, each its own way, blends one kind of ground into the next.
-Sward sward_at(vec2 at, vec2 aside) {
-	vec3 ground = textureLod(ground_map, land_uv(at + aside), 0.0).rgb;
+// How thick, how tall and how dry the ground of one cell grows it.
+vec3 ground_growth(vec2 uv) {
+	vec3 ground = textureLod(ground_map, uv, 0.0).rgb;
 	int first = int(ground.r * 255.0 + 0.5);
 	int second = int(ground.g * 255.0 + 0.5);
+	return mix(vec3(thickness[first], tallness[first], dryness[first]),
+			vec3(thickness[second], tallness[second], dryness[second]), ground.b);
+}
+
+// What such ground grows at a place, with the vigour, the drifts, the year and the crowns there.
+Sward sward_on(vec3 growth, vec2 at) {
 	float vigour = textureLod(vigour_map, land_uv(at), 0.0).r;
 	// Broad drifts of taller, thinner and drier growth, as no meadow is one even height.
 	float drift = patches(at * 0.045) * 0.65 + patches(at * 0.19 + 31.7) * 0.35 - 0.5;
 	Sward here;
-	here.thick = mix(thickness[first], thickness[second], ground.b) * mix(0.7, 1.0, vigour);
-	here.tall = mix(tallness[first], tallness[second], ground.b) * mix(0.8, 1.15, vigour) * (1.0 + 0.7 * drift);
-	here.dry = mix(dryness[first], dryness[second], ground.b) + (0.5 - vigour) * 0.35 + 0.42 * drift + withered;
+	here.thick = growth.x * mix(0.7, 1.0, vigour);
+	here.tall = growth.y * mix(0.8, 1.15, vigour) * (1.0 + 0.7 * drift);
+	here.dry = growth.z + (0.5 - vigour) * 0.35 + 0.42 * drift + withered;
 	here.shaded = textureLod(canopy_map, (at + 0.5 * land_size) / land_size, 0.0).r;
 	here.thick *= mix(1.0, under_trees, here.shaded);
 	here.tall *= mix(1.0, 0.75, here.shaded);
 	return here;
+}
+
+// What grows at a place. `aside` moves the look at the ground map only: a clump that looks a step
+// or two aside, each its own way, blends one kind of ground into the next.
+Sward sward_at(vec2 at, vec2 aside) {
+	return sward_on(ground_growth(land_uv(at + aside)), at);
+}
+
+// The same for the ground between the clumps, which has no steps to hide an edge: the four cells
+// around the place, each by how near it is.
+Sward sward_between(vec2 at, vec2 aside) {
+	vec2 place = at + aside + 0.5 * land_size;
+	vec2 cell = floor(place);
+	vec2 along = place - cell;
+	vec2 uv = (cell + 0.5) / land_size;
+	vec2 next = vec2(1.0 / land_size, 0.0);
+	return sward_on(mix(mix(ground_growth(uv), ground_growth(uv + next.xy), along.x),
+			mix(ground_growth(uv + next.yx), ground_growth(uv + next.xx), along.x), along.y), at);
 }
 
 // The colour of grass this dry at a height of the blade, 0 at its foot to 1 at its tip.

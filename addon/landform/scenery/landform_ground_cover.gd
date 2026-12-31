@@ -20,7 +20,7 @@ const FRAGMENT := """
 		vec2 spot = v_vertex.xz;
 		vec2 wobble = vec2(patches(spot * 0.8), patches(spot * 0.8 + 53.1)) - 0.5;
 		wobble += 0.6 * (vec2(patches(spot * 3.1), patches(spot * 3.1 + 21.7)) - 0.5);
-		Sward sward = sward_at(spot, wobble * 4.0);
+		Sward sward = sward_between(spot, wobble * 4.0);
 		float level = smoothstep(0.55, 0.85, w_normal.y);
 		// Moss and turf between the blades are never as bright a green as in their pictures.
 		float most = max(ALBEDO.r, max(ALBEDO.g, ALBEDO.b));
@@ -32,6 +32,7 @@ const FRAGMENT := """
 		float away = distance(v_vertex, CAMERA_POSITION_WORLD);
 		float crumbs = mix(0.45 + 0.7 * patches(spot * 19.0) + 0.45 * patches(spot * 57.0 + 11.3), 1.0, smoothstep(3.0, 16.0, away));
 		float grain = dot(ALBEDO, vec3(0.3, 0.6, 0.1)) * crumbs;
+		ALBEDO *= mix(1.0, crumbs, 0.45);
 		vec3 floor_colour = mix(vec3(0.05, 0.045, 0.034), vec3(0.085, 0.068, 0.048), patches(spot * 1.7)) * clamp(grain * 6.0, 0.35, 1.8);
 		ALBEDO = mix(ALBEDO, floor_colour, under * 0.86);
 		// Little light comes down between the blades; from afar their tips hide the ground.
@@ -43,13 +44,15 @@ const FRAGMENT := """
 		ALBEDO = mix(ALBEDO, litter, cover * (1.0 - gone) * 0.9);
 		vec3 meadow = sward_colour(clamp(sward.dry + 0.08, 0.0, 1.0), 0.66) * (0.8 + 0.2 * patches(spot * 0.6));
 		ALBEDO = mix(ALBEDO, meadow, cover * gone * 0.9);
+		// Blades hide the ground's shine and crumbs break it up. Bare of a normal texture it would mirror a low sun whole.
+		SPECULAR *= mix(0.35, 0.08, cover);
 		// Rain darkens the ground and lies in the hollows of bare soil.
 		if (landform_wetness > 0.0) {
 			float bare = (1.0 - cover) * smoothstep(0.93, 0.99, w_normal.y);
 			float pool = bare * smoothstep(0.62, 0.78, patches(spot * 0.55 + 7.3) * 0.75 + patches(spot * 2.3) * 0.25) * smoothstep(0.55, 1.0, landform_wetness);
 			ALBEDO *= 1.0 - landform_wetness * mix(0.42, 0.25, cover);
 			ROUGHNESS = mix(ROUGHNESS * (1.0 - 0.42 * landform_wetness), 0.05, pool);
-			SPECULAR = mix(SPECULAR, 0.5, landform_wetness * 0.6);
+			SPECULAR = mix(mix(SPECULAR, 0.3 * (1.0 - 0.85 * cover), landform_wetness * 0.6), 0.5, pool);
 			NORMAL_MAP_DEPTH *= 1.0 - 0.95 * pool;
 		}
 	}
