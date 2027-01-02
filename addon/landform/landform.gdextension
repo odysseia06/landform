@@ -8,3 +8,5 @@ reloadable = true
 [libraries]
 windows.debug.x86_64 = "res://addons/landform/bin/landform_godot.windows.debug.x86_64.dll"
 windows.release.x86_64 = "res://addons/landform/bin/landform_godot.windows.release.x86_64.dll"
+macos.debug.arm64 = "res://addons/landform/bin/liblandform_godot.macos.debug.arm64.dylib"
+macos.release.arm64 = "res://addons/landform/bin/liblandform_godot.macos.release.arm64.dylib"

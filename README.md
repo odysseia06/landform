@@ -16,13 +16,13 @@ Open `target/valley/hillshade.png` to see the relief and `target/valley/water.pn
 
 ## Install the Godot addon
 
-The editor extension targets **Windows x86-64**. It has been tested with [Godot 4.8 development build `c016f2200`](https://github.com/godotengine/godot/commit/c016f22009) and [Terrain3D 1.1.0 stable](https://github.com/TokisanGames/Terrain3D/releases/tag/v1.1.0-stable). Use the same Godot executable to generate the Rust bindings and to open the project.
+The editor extension targets **Windows x86-64** and **macOS on Apple silicon**. On Windows it has been tested with [Godot 4.8 development build `c016f2200`](https://github.com/godotengine/godot/commit/c016f22009) and [Terrain3D 1.1.0 stable](https://github.com/TokisanGames/Terrain3D/releases/tag/v1.1.0-stable), and on macOS with Godot 4.8 stable and the same Terrain3D. Use the same Godot executable to generate the Rust bindings and to open the project.
 
-1. Install the Rust MSVC toolchain, Visual Studio C++ Build Tools, and Git Bash. Install Terrain3D in your Godot project so its addon is at `res://addons/terrain_3d/`.
-2. From the Landform checkout in Git Bash, build the native libraries:
+1. On Windows, install the Rust MSVC toolchain, Visual Studio C++ Build Tools, and Git Bash. On macOS, install Rust and the Xcode command line tools. Install Terrain3D in your Godot project so its addon is at `res://addons/terrain_3d/`.
+2. From the Landform checkout, in Git Bash or the macOS terminal, build the native libraries:
 
    ```sh
-   export GDRUST_GODOT_BIN="C:/path/to/godot.console.exe"
+   export GDRUST_GODOT_BIN="C:/path/to/godot.console.exe"  # on macOS: /Applications/Godot.app/Contents/MacOS/Godot
    bash tools/build.sh
    ```
 
